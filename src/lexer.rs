@@ -23,9 +23,6 @@ pub enum Token {
 // @ is technically a quote char *and* an ident char, but behaves best if only ident
 // # is technically not a quote char, but is treated similarly in language extensions
 const QUOTE_CHARS: [char; 4] = [',', '\'', '`', '#'];
-const IDENT_EXTRAS: [char; 18] = [
-    '!', '$', '%', '&', '*', '+', '-', '.', '/', ':', '<', '=', '>', '?', '@', '^', '_', '~',
-];
 const SCOPE_START_CHARS: &str = "([{";
 const SCOPE_END_CHARS: &str = ")]}";
 
@@ -73,23 +70,24 @@ fn parse_scope_end(s: &str) -> IResult<&str, Token> {
     one_of(SCOPE_END_CHARS)(s).map(|v| (v.0, Token::ScopeEnd(v.1)))
 }
 
+fn valid_ident_char(c: char) -> bool {
+    // While many dialects have specific characters permitted in identifiers and contents,
+    // it is easier to just assume if we don't already handle the particular character,
+    // it can safely be considered an name/constant
+    !c.is_whitespace()
+        && !QUOTE_CHARS.contains(&c)
+        && !SCOPE_END_CHARS.contains(&c.to_string())
+        && !SCOPE_START_CHARS.contains(&c.to_string())
+}
+
 fn parse_ident(s: &str) -> IResult<&str, Token> {
-    take_while1(|c: char| {
-        !c.is_whitespace()
-            && !QUOTE_CHARS.contains(&c)
-            && !SCOPE_END_CHARS.contains(&c.to_string())
-            && !SCOPE_START_CHARS.contains(&c.to_string())
-    })(s)
-    .map(|v| (v.0, Token::Identifier(v.1.to_owned())))
+    take_while1(valid_ident_char)(s).map(|v| (v.0, Token::Identifier(v.1.to_owned())))
 }
 
 fn parse_kwarg(s: &str) -> IResult<&str, Token> {
-    preceded(
-        tag("#:"),
-        take_while1(|c: char| c.is_alphanumeric() || IDENT_EXTRAS.contains(&c)),
-    )
-    .parse(s)
-    .map(|v| (v.0, Token::Kwarg(format!("#:{}", v.1))))
+    preceded(tag("#:"), take_while1(valid_ident_char))
+        .parse(s)
+        .map(|v| (v.0, Token::Kwarg(format!("#:{}", v.1))))
 }
 
 fn parse_quote(s: &str) -> IResult<&str, Token> {
@@ -164,6 +162,8 @@ fn parse_token<'a>(
                     parse_quote,
                     parse_string,
                     parse_ident,
+                    // If none of the earlier parsers match,
+                    // panic instead of looping
                     fail,
                 ))
                 .map(|v| vec![v]),

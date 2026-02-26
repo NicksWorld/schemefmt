@@ -31,6 +31,12 @@ pub struct FormatConfig {
     pub indent_kwargs: bool,
 }
 
+fn format_string(input: &str, config: &FormatConfig) -> String {
+    let tokens = lexer::parse(input, config).expect("Failed to tokenize input");
+
+    layout::format(&tokens, config)
+}
+
 fn main() {
     let cmd = Command::new("schemefmt")
         .bin_name("schemefmt")
@@ -106,15 +112,9 @@ fn main() {
             panic!("Cannot process multiple files to stdout!");
         }
         for file in files {
-            let f = std::fs::File::open(file).expect("Failed to open file");
-            let mut reader = BufReader::new(f);
-            let mut contents = String::new();
-            reader.read_to_string(&mut contents).unwrap();
-            std::mem::drop(reader);
+            let contents = std::fs::read_to_string(file).expect("Failed to read file");
+            let formatted = format_string(&contents, &config);
 
-            let tokens = lexer::parse(&contents, &config).expect("Failed to parse tokens");
-
-            let formatted = layout::format(&tokens, &config);
             if config.inplace {
                 let mut f = std::fs::File::create(file).expect("Failed to open file");
                 f.write_all(&formatted.into_bytes())
@@ -124,13 +124,12 @@ fn main() {
             }
         }
     } else {
-        // Stdin
+        // Format input from stdin
         let mut reader = BufReader::new(std::io::stdin());
         let mut c = String::new();
         reader.read_to_string(&mut c).unwrap();
-        let tokens = lexer::parse(&c, &config).expect("Failed to parse tokens");
 
-        let formatted = layout::format(&tokens, &config);
+        let formatted = format_string(&c, &config);
         print!("{}", formatted);
     }
 }
